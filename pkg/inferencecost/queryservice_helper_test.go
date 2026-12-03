@@ -169,3 +169,32 @@ func TestParseInferenceCostTimeseriesRequest_Valid(t *testing.T) {
 		t.Errorf("Step = %s, want 1h", req.Step)
 	}
 }
+
+// --- stepFromAccumulate default (no accumulate) ---
+
+func TestStepFromAccumulate_DefaultShortWindow(t *testing.T) {
+	start := time.Now()
+	end := start.Add(3 * time.Minute)
+	step := stepFromAccumulate(opencost.AccumulateOptionNone, start, end)
+	if step != 3*time.Minute {
+		t.Errorf("Step = %s, want 3m (short window: single step)", step)
+	}
+}
+
+func TestStepFromAccumulate_DefaultLongWindow(t *testing.T) {
+	start := time.Now()
+	end := start.Add(2 * time.Hour)
+	step := stepFromAccumulate(opencost.AccumulateOptionNone, start, end)
+	if step != 5*time.Minute {
+		t.Errorf("Step = %s, want 5m (long window: sub-stepped)", step)
+	}
+}
+
+func TestStepFromAccumulate_DefaultExactBoundary(t *testing.T) {
+	start := time.Now()
+	end := start.Add(5 * time.Minute)
+	step := stepFromAccumulate(opencost.AccumulateOptionNone, start, end)
+	if step != 5*time.Minute {
+		t.Errorf("Step = %s, want 5m (exact boundary: single step)", step)
+	}
+}

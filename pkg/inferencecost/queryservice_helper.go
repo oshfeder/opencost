@@ -2,8 +2,10 @@ package inferencecost
 
 import (
 	"fmt"
+	"sync"
 	"time"
 
+	coreenv "github.com/opencost/opencost/core/pkg/env"
 	"github.com/opencost/opencost/core/pkg/opencost"
 	"github.com/opencost/opencost/core/pkg/util/mapper"
 	"github.com/opencost/opencost/core/pkg/util/timeutil"
@@ -102,6 +104,14 @@ func ParseInferenceCostTimeseriesRequest(qp mapper.PrimitiveMap) (*QueryRequest,
 	return req, nil
 }
 
+var maxAttributionStep = sync.OnceValue(func() time.Duration {
+    v := coreenv.Get("INFERENCE_COST_MAX_STEP", "")
+    if d, err := time.ParseDuration(v); err == nil && d > 0 {
+        return d
+    }
+    return 5 * time.Minute
+})
+
 // stepFromAccumulate returns the time.Duration that corresponds to an
 // AccumulateOption. When AccumulateOptionNone is given (or not recognised),
 // the full window duration is used so the loop produces a single pass.
@@ -122,11 +132,19 @@ func stepFromAccumulate(opt opencost.AccumulateOption, start, end time.Time) tim
 		// how OpenCost's CustomCost and CloudCost handle monthly accumulation).
 		return timeutil.Day * 30
 	default:
-		// No accumulation: single window covering the full request range.
+		// No accumulation: sub-step at the attribution resolution instead of
+		// the full window. With a single full-window step, post-traffic engine
+		// cost is smeared back onto models by their fixed token shares — the
+		// attribution of earlier periods changes when the window is extended,
+		// and the sum of sub-window queries != the whole-window query.
+		// Sub-stepping at the resolution makes each step's attribution scoped
+		// to that step's tokens and engine cost: post-traffic steps have no
+		// attributed tokens → engine cost goes to __unmetered__ → canonical
+		// becomes compositional (sum of windows == whole-window query).
 		d := end.Sub(start)
-		if d <= 0 {
-			d = timeutil.Day
+		if d <= maxAttributionStep() {
+			return d
 		}
-		return d
+		return maxAttributionStep()
 	}
 }
